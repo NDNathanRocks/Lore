@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { CountUp } from '../../components/Celebrations'
 import { Back, Empty } from '../../components/ui'
 import { COMPETENCIES, competencyLabel } from '../../lib/competencies'
 import { db, uid } from '../../lib/db'
 import { useStories } from '../../lib/hooks'
 import { XP } from '../../lib/level'
+import { play } from '../../lib/sound'
 import { award } from '../../lib/store'
 import { firstSentenceOf } from '../../lib/text'
 import type { Story } from '../../lib/types'
@@ -61,13 +63,23 @@ export default function QuickDraw() {
     if (done || picked || !rounds.length) return
     setLeft(SECONDS)
     const start = Date.now()
+    let lastTick = Math.ceil(SECONDS)
     timer.current = window.setInterval(() => {
       const l = SECONDS - (Date.now() - start) / 1000
       if (l <= 0) {
         window.clearInterval(timer.current)
+        play('wrong')
         setPicked('__timeout')
         setResults((r) => [...r, false])
-      } else setLeft(l)
+      } else {
+        // tick through the last three seconds
+        const sec = Math.ceil(l)
+        if (sec < lastTick) {
+          lastTick = sec
+          if (sec <= 3) play('tick')
+        }
+        setLeft(l)
+      }
     }, 100)
     return () => window.clearInterval(timer.current)
   }, [i, picked, done, rounds.length])
@@ -76,6 +88,7 @@ export default function QuickDraw() {
     if (!done) return
     const score = Math.round((results.filter(Boolean).length / rounds.length) * 100)
     void db.practice.add({ id: uid(), kind: 'quickdraw', score, createdAt: Date.now() })
+    if (results.every(Boolean)) play('done')
     void award(results.filter(Boolean).length * XP.quickdraw + 5, 'quick draw')
   }, [done]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -99,7 +112,12 @@ export default function QuickDraw() {
         <div className="card stack" style={{ textAlign: 'center', alignItems: 'center' }}>
           <p className="muted">Quick Draw</p>
           <div className="big-score">
-            {right}/{rounds.length}
+            <CountUp value={right} ms={900} />/{rounds.length}
+          </div>
+          <div className="result-dots" aria-hidden>
+            {results.map((ok, k) => (
+              <i key={k} className={ok ? 'ok' : ''} style={{ animationDelay: `${k * 90}ms` }} />
+            ))}
           </div>
           <p>{right === rounds.length ? 'Flawless recall.' : right >= rounds.length - 1 ? 'Sharp.' : 'Recall gets faster every round. Go again?'}</p>
         </div>
@@ -148,19 +166,29 @@ export default function QuickDraw() {
   const choose = (id: string) => {
     if (picked) return
     window.clearInterval(timer.current)
+    play(r.correct.has(id) ? 'right' : 'wrong')
     setPicked(id)
     setResults((x) => [...x, r.correct.has(id)])
   }
+  let combo = 0
+  for (let k = results.length - 1; k >= 0 && results[k]; k--) combo++
 
   return (
     <div className="stack">
       <header className="spread">
         <Back to="/practice" label="Quit" />
-        <span className="small muted">
-          Round {i + 1} of {rounds.length}
+        <span className="row" style={{ gap: 10 }}>
+          {combo >= 2 && (
+            <span className="combo" key={combo}>
+              {combo} in a row
+            </span>
+          )}
+          <span className="small muted">
+            Round {i + 1} of {rounds.length}
+          </span>
         </span>
       </header>
-      <div className="timer" role="progressbar" aria-valuemin={0} aria-valuemax={SECONDS} aria-valuenow={Math.ceil(left)} aria-label="Time left">
+      <div className={`timer${!picked && left <= 3 ? ' urgent' : ''}`} role="progressbar" aria-valuemin={0} aria-valuemax={SECONDS} aria-valuenow={Math.ceil(left)} aria-label="Time left">
         <i style={{ transform: `scaleX(${picked ? 0 : left / SECONDS})` }} />
       </div>
       <p className="drill-q" aria-live="polite">
@@ -171,7 +199,7 @@ export default function QuickDraw() {
         {r.options.map((o) => {
           const state = picked ? (r.correct.has(o.id) ? 'right' : picked === o.id ? 'wrong' : '') : ''
           return (
-            <button key={o.id} className={`option ${state}`} onClick={() => choose(o.id)} disabled={!!picked}>
+            <button key={o.id} data-sound="own" className={`option ${state}`} onClick={() => choose(o.id)} disabled={!!picked}>
               <span className="grow">
                 {o.title}
                 {picked && state === 'right' && <span className="tiny muted" style={{ display: 'block', fontWeight: 500 }}>{o.zoom?.hook || firstSentenceOf(o.action)}</span>}

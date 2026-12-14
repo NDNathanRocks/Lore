@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Back, Busy, Sheet } from '../components/ui'
+import { getSoundPrefs, play, setSoundPrefs, type SoundPrefs } from '../lib/sound'
 import { DEFAULT_MODELS, DEFAULT_OPENAI_BASE, GEMINI_CHAIN, resetGeminiModel, testConnection } from '../lib/ai/providers'
 import { toast } from '../lib/events'
 import { useFacts, useProfile, useStories } from '../lib/hooks'
@@ -168,6 +169,8 @@ export default function Settings() {
         </div>
       </section>
 
+      <SoundSettings />
+
       {canSpeak() && (
         <section className="card stack" aria-labelledby="voice-h">
           <h2 id="voice-h">Read-aloud voice</h2>
@@ -273,5 +276,55 @@ export default function Settings() {
         </div>
       </Sheet>
     </div>
+  )
+}
+
+function SoundSettings() {
+  const [p, setP] = useState<SoundPrefs>(getSoundPrefs)
+  const change = (patch: Partial<SoundPrefs>, preview: 'toggle' | 'receive' | null = 'toggle') => {
+    setSoundPrefs(patch)
+    setP(getSoundPrefs())
+    if (preview) play(preview)
+  }
+  const canVibrate = typeof navigator !== 'undefined' && 'vibrate' in navigator
+  return (
+    <section className="card stack" aria-labelledby="sound-h">
+      <h2 id="sound-h">Sound and feel</h2>
+      <label className="switch-row" data-sound="own">
+        <span className="grow">
+          <b>Sound effects</b>
+          <span className="tiny muted" style={{ display: 'block' }}>
+            Soft chimes when you capture, level up and practise.
+          </span>
+        </span>
+        <input type="checkbox" role="switch" className="switch" checked={p.on} onChange={(e) => change({ on: e.target.checked })} />
+      </label>
+      {p.on && (
+        <label className="field">
+          <span>Volume: {Math.round(p.volume * 100)}%</span>
+          <input
+            type="range"
+            min={0.05}
+            max={1}
+            step={0.05}
+            value={p.volume}
+            onChange={(e) => change({ volume: Number(e.target.value) }, null)}
+            onPointerUp={() => play('receive')}
+            onKeyUp={() => play('receive')}
+          />
+        </label>
+      )}
+      {canVibrate && (
+        <label className="switch-row" data-sound="own">
+          <span className="grow">
+            <b>Vibration</b>
+            <span className="tiny muted" style={{ display: 'block' }}>
+              A light buzz on taps and results, on phones that support it.
+            </span>
+          </span>
+          <input type="checkbox" role="switch" className="switch" checked={p.haptics} onChange={(e) => change({ haptics: e.target.checked })} />
+        </label>
+      )}
+    </section>
   )
 }

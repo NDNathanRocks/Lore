@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Icon } from '../components/Icon'
 import { capture, clearDraft } from '../lib/capture'
 import { COMPETENCY_BY_ID } from '../lib/competencies'
 import { hasKey } from '../lib/ai/keys'
 import { useMessages, useProfile } from '../lib/hooks'
+import { play } from '../lib/sound'
 import { useDictation } from '../lib/speech'
 import { addMessage } from '../lib/store'
 
@@ -26,6 +27,30 @@ export default function Capture() {
   const taRef = useRef<HTMLTextAreaElement>(null)
   const seeded = useRef(false)
   const d = useDictation(setText)
+  const seen = useRef<Set<string> | null>(null)
+  const [fresh, setFresh] = useState<Set<string>>(new Set())
+
+  // Replies that arrive while you're here get a chime and type themselves in; history just appears.
+  useEffect(() => {
+    if (!messages) return
+    if (!seen.current) {
+      seen.current = new Set(messages.map((m) => m.id))
+      return
+    }
+    const arrived = messages.filter((m) => !seen.current!.has(m.id))
+    arrived.forEach((m) => seen.current!.add(m.id))
+    if (!arrived.length) return
+    setFresh((f) => new Set([...f, ...arrived.map((m) => m.id)]))
+    const bio = arrived.filter((m) => m.role === 'biographer')
+    if (!bio.length) return
+    play('receive')
+    const m = bio[bio.length - 1]
+    const typing = typeMs(m.text)
+    const stories = m.captured?.stories?.length ?? 0
+    const facts = m.captured?.facts?.length ?? 0
+    if (stories) window.setTimeout(() => play('story'), typing + 120)
+    for (let k = 0; k < Math.min(facts, 4); k++) window.setTimeout(() => play('pluck'), typing + 120 + (stories ? 350 : 0) + k * 110)
+  }, [messages])
 
   // Seed a question when arriving from the coverage map ("no failure story yet").
   useEffect(() => {
@@ -56,6 +81,7 @@ export default function Capture() {
     if (!v || busy) return
     if (d.listening) d.stop()
     setText('')
+    play('send')
     setBusy(true)
     try {
       await capture(v)
@@ -98,7 +124,7 @@ export default function Capture() {
           </div>
         )}
         {messages.map((m) => (
-          <Message key={m.id} m={m} />
+          <Message key={m.id} m={m} fresh={fresh.has(m.id)} />
         ))}
         {busy && (
           <div className="typing" aria-label="Biographer is typing">
@@ -152,7 +178,7 @@ export default function Capture() {
               <Icon name={d.listening ? 'stop' : 'mic'} />
             </button>
           )}
-          <button className="send" aria-label="Send" disabled={!text.trim() || busy}>
+          <button className="send" data-sound="own" aria-label="Send" disabled={!text.trim() || busy}>
             <Icon name="send" size={20} stroke={2.4} />
           </button>
         </form>
@@ -162,24 +188,57 @@ export default function Capture() {
   )
 }
 
-function Message({ m }: { m: import('../lib/types').ChatMessage }) {
-  const facts = m.captured?.facts ?? []
-  const stories = m.captured?.stories ?? []
+const typeMs = (text: string) =>
+  typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Math.min(1400, text.split(/\s+/).length * 38)
+
+/** Reveals a reply word by word. Screen readers get the whole text at once. */
+function Typewriter({ text }: { text: string }) {
+  const words = text.split(/(\s+)/)
+  const total = typeMs(text)
+  const [n, setN] = useState(total ? 0 : words.length)
+  useEffect(() => {
+    if (!total) return
+    const t0 = performance.now()
+    let raf = 0
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / total)
+      setN(Math.ceil(k * words.length))
+      if (k < 1) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [total, words.length])
   return (
     <>
-      <div className={`bubble ${m.role === 'user' ? 'user' : 'bio'}`}>{m.text}</div>
+      <span className="sr-only">{text}</span>
+      <span aria-hidden>
+        {words.slice(0, n).join('')}
+        {n < words.length && <span className="caret" />}
+      </span>
+    </>
+  )
+}
+
+function Message({ m, fresh }: { m: import('../lib/types').ChatMessage; fresh: boolean }) {
+  const facts = m.captured?.facts ?? []
+  const stories = m.captured?.stories ?? []
+  const delay = fresh ? typeMs(m.text) + 120 : 0
+  const pop = (i: number) => (fresh ? ({ animationDelay: `${delay + i * 110}ms` } as CSSProperties) : undefined)
+  return (
+    <>
+      <div className={`bubble ${m.role === 'user' ? 'user' : 'bio'}${fresh ? ' arrive' : ''}`}>{fresh && m.role !== 'user' ? <Typewriter text={m.text} /> : m.text}</div>
       {(facts.length > 0 || stories.length > 0) && (
-        <div className="receipt" aria-label="Captured">
-          {stories.map((s) => {
+        <div className={`receipt${fresh ? ' fresh' : ''}`} aria-label="Captured">
+          {stories.map((s, i) => {
             const [id, label] = s.split('|')
             return (
-              <Link key={id} className="story" to={`/stories/${id}`}>
+              <Link key={id} className="story" to={`/stories/${id}`} style={pop(i)}>
                 ✦ {label}
               </Link>
             )
           })}
-          {facts.map((f) => (
-            <Link key={f} to="/me">
+          {facts.map((f, i) => (
+            <Link key={f} to="/me" style={pop(stories.length + i)}>
               + {f}
             </Link>
           ))}

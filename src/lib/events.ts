@@ -21,3 +21,20 @@ export function onToast(l: Listener) {
     listeners.delete(l)
   }
 }
+
+/* ------------------------------ Celebrations ----------------------------- */
+// XP and level-ups get their own moments instead of stacking toasts.
+export type Celebration = { type: 'xp'; points: number; label?: string } | { type: 'level'; level: number }
+type CListener = (c: Celebration) => void
+const cListeners = new Set<CListener>()
+
+export function celebrate(c: Celebration) {
+  cListeners.forEach((l) => l(c))
+}
+
+export function onCelebrate(l: CListener) {
+  cListeners.add(l)
+  return () => {
+    cListeners.delete(l)
+  }
+}

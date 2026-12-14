@@ -68,6 +68,7 @@ export function extractFacts(text: string): FactDraft[] {
   const push = (kind: FactKind, raw: string, evidence: string) => {
     let t = clean(raw)
       .replace(/\b(but|because|and then|so)\b.*$/i, '')
+      .replace(/,?\s+and\s+(i|i'm|i am|my|me)\b.*$/i, '') // "honesty and I am a night owl" is two facts
       .trim()
     if (kind === 'goal' || kind === 'proud') t = capitalise(t)
     if (!t || wordCount(t) > 18) return

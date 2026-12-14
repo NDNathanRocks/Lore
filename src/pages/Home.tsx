@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
+import { CountUp } from '../components/Celebrations'
 import { Sigil } from '../components/Sigil'
 import { Busy, By, copyText, Empty, Pride, VoiceTextarea } from '../components/ui'
 import { capture } from '../lib/capture'
@@ -11,6 +12,7 @@ import { useFacts, usePractice, useProfile, useReflections, useStories } from '.
 import { levelProgress, levelTitle, liveStreak } from '../lib/level'
 import { MODES, modeOf } from '../lib/modes'
 import { dayKey, promptForDay } from '../lib/prompts'
+import { play } from '../lib/sound'
 import { useSpeaker } from '../lib/speech'
 import { updateProfile } from '../lib/store'
 import { firstSentenceOf, plural } from '../lib/text'
@@ -23,6 +25,7 @@ export default function Home() {
   const reflections = useReflections()
   const practice = usePractice()
   const [busyPortrait, setBusyPortrait] = useState(false)
+  const [spins, setSpins] = useState(0)
 
   // Keep an offline portrait fresh automatically; AI portrait is on request (or when lots changed).
   const basis = String((stories?.length ?? 0) + (facts?.length ?? 0))
@@ -69,9 +72,20 @@ export default function Home() {
       {/* Character sheet hero */}
       <section className="hero" aria-label="Your character">
         <div className="hero-top">
-          <div className="sigil-wrap sigil-reveal">
-            <Sigil seed={profile.name || 'lore'} stories={stories.length} level={lp.level} color={mode.color} progress={lp.pct} />
-          </div>
+          <button
+            type="button"
+            data-sound="own"
+            className="sigil-wrap sigil-reveal sigil-btn"
+            aria-label="Your sigil. It grows a petal for every story."
+            onClick={() => {
+              play('sigil')
+              setSpins((n) => n + 1)
+            }}
+          >
+            <span key={spins} className={spins ? 'sigil-spin' : undefined} style={{ display: 'block' }}>
+              <Sigil seed={profile.name || 'lore'} stories={stories.length} level={lp.level} color={mode.color} progress={lp.pct} />
+            </span>
+          </button>
           <div className="grow">
             <div className="name">{profile.name || 'You'} · Level {lp.level}</div>
             <div className="archetype">{p?.archetype ?? 'The Unwritten'}</div>
@@ -86,16 +100,16 @@ export default function Home() {
         </div>
         <div className="hero-stats">
           <span className="hero-stat">
-            <Icon name="flame" size={16} /> <b>{streak}</b> day streak
+            <Icon name="flame" size={16} /> <b><CountUp value={streak} /></b> day streak
           </span>
           <span className="hero-stat">
-            <b>{stories.length}</b> {stories.length === 1 ? 'story' : 'stories'}
+            <b><CountUp value={stories.length} /></b> {stories.length === 1 ? 'story' : 'stories'}
           </span>
           <span className="hero-stat">
-            <b>{facts.length}</b> things known
+            <b><CountUp value={facts.length} /></b> things known
           </span>
           <span className="hero-stat">
-            <b>{profile.xp}</b> XP
+            <b><CountUp value={profile.xp} /></b> XP
           </span>
         </div>
       </section>
@@ -163,9 +177,13 @@ function ModeSwitcher({ current }: { current: string }) {
           key={m.id}
           role="radio"
           aria-checked={current === m.id}
+          data-sound="own"
           className={`mode-pill ${current === m.id ? 'on' : ''}`}
           style={{ ['--c' as string]: m.color, ['--ci' as string]: m.ink }}
-          onClick={() => updateProfile({ mode: m.id })}
+          onClick={() => {
+            if (current !== m.id) play('toggle')
+            void updateProfile({ mode: m.id })
+          }}
         >
           <i /> {m.label}
         </button>

@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router'
 import { onToast, type Toast } from '../lib/events'
+import { play } from '../lib/sound'
 import { useDictation } from '../lib/speech'
 import { Icon } from './Icon'
 
 export function TabBar() {
   const tab = (to: string, label: string, icon: string) => (
-    <NavLink to={to} end={to === '/'} className={({ isActive }) => `tab${isActive ? ' active' : ''}`}>
+    <NavLink to={to} end={to === '/'} viewTransition className={({ isActive }) => `tab${isActive ? ' active' : ''}`}>
       <Icon name={icon} />
       {label}
     </NavLink>
@@ -15,7 +16,7 @@ export function TabBar() {
     <nav className="tabbar" aria-label="Main">
       {tab('/', 'Sheet', 'sheet')}
       {tab('/stories', 'Stories', 'book')}
-      <NavLink to="/capture" className={({ isActive }) => `tab-capture${isActive ? ' active' : ''}`} aria-label="Capture">
+      <NavLink to="/capture" viewTransition className={({ isActive }) => `tab-capture${isActive ? ' active' : ''}`} aria-label="Capture">
         <Icon name="plus" size={28} stroke={2.4} />
       </NavLink>
       {tab('/practice', 'Practice', 'bolt')}
@@ -29,6 +30,7 @@ export function Toasts() {
   useEffect(
     () =>
       onToast((t) => {
+        if (t.tone === 'error' || t.tone === 'warn') play('warn')
         setItems((xs) => [...xs.slice(-2), t])
         setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== t.id)), t.tone === 'error' ? 6000 : 3200)
       }),
@@ -170,6 +172,7 @@ export function VoiceTextarea({
 export async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text)
+    play('copy')
     return true
   } catch {
     const ta = document.createElement('textarea')

@@ -72,6 +72,11 @@ describe('offline extraction', () => {
     expect(kinds).toContain('goal:work on developer tools')
     expect(kinds).toContain('trait:night owl')
   })
+  it('stops a fact where the next "and I…" clause starts', () => {
+    const kinds = extractFacts('I value honesty and I am a night owl.').map((x) => `${x.kind}:${x.text.toLowerCase()}`)
+    expect(kinds).toContain('value:honesty')
+    expect(kinds).toContain('trait:night owl')
+  })
   it('drafts a story from a description of something done', () => {
     const d = draftStoryFromText('Fixed a nasty race condition in the payments service today. It was double charging users. Now zero duplicate charges for 3 days.')
     expect(d).toBeNull() // no "I" subject: not confidently a story

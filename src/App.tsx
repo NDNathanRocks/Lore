@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, type CSSProperties } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
+import { Celebrations } from './components/Celebrations'
 import { TabBar, Toasts } from './components/ui'
 import { useProfile } from './lib/hooks'
 import { modeOf } from './lib/modes'
@@ -38,6 +39,7 @@ export default function App() {
       <div className="app no-nav" style={style}>
         <Onboarding />
         <Toasts />
+        <Celebrations />
       </div>
     )
 
@@ -75,6 +77,7 @@ export default function App() {
       </Suspense>
       {!hideNav && <TabBar />}
       <Toasts />
+      <Celebrations />
     </div>
   )
 }

@@ -1,7 +1,7 @@
 // All writes go through here so XP, streaks, coaching and flashcards stay in sync.
 import { resetGeminiModel } from './ai/providers'
 import { db, TABLES, uid } from './db'
-import { toast } from './events'
+import { celebrate, toast } from './events'
 import type { FactDraft, StoryDraft } from './heuristics'
 import { levelFor, touchStreak, XP } from './level'
 import { rulesCoach, storyBasis } from './lint'
@@ -48,9 +48,9 @@ export async function award(points: number, label?: string) {
     lastActiveDay: s.lastActiveDay,
     freezes: s.freezes,
   })
-  if (label) toast(`+${points} XP · ${label}`, 'xp')
+  if (label) celebrate({ type: 'xp', points, label })
   const after = levelFor(xp)
-  if (after > before) toast(`Level ${after}! Your character grew.`, 'xp')
+  if (after > before) celebrate({ type: 'level', level: after })
   if (s.usedFreeze) toast('A streak freeze covered the day you missed. Welcome back.', 'info')
   if (s.earnedFreeze) toast(`${s.streak}-day streak. You earned a streak freeze.`, 'xp')
 }
