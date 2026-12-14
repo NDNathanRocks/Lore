@@ -38,6 +38,8 @@ const clean = (s: string) =>
     .trim()
 
 const capitalise = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
+/** Lowercase the first letter for mid-sentence use, but leave acronyms and names (SWE, React) alone. */
+export const lc = (s: string) => (/^[A-Z][a-z]/.test(s) && !/^(I|React|Python|Java|Google|Microsoft|Amazon)\b/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
 
 const PATTERNS: { kind: FactKind; re: RegExp; group: number; prefix?: string }[] = [
   { kind: 'like', re: /\bi (?:really |absolutely |kind of |kinda )?(?:love|like|enjoy|adore|am into|'m into|’m into)\s+([^.!?;\n]{2,80})/gi, group: 1 },
@@ -90,7 +92,11 @@ export function looksLikeStory(text: string): boolean {
 
 export function guessCompetencies(text: string, max = 3): string[] {
   const lower = text.toLowerCase()
-  return COMPETENCIES.map((c) => ({ id: c.id, n: c.cues.filter((cue) => lower.includes(cue)).length }))
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return COMPETENCIES.map((c) => ({
+    id: c.id,
+    n: c.cues.filter((cue) => (/^\w/.test(cue) ? new RegExp(`\\b${esc(cue)}`, 'i').test(lower) : lower.includes(cue))).length,
+  }))
     .filter((x) => x.n > 0)
     .sort((a, b) => b.n - a.n)
     .slice(0, max)
@@ -110,13 +116,14 @@ export function draftStoryFromText(text: string): StoryDraft | null {
     (s, i) => i > 0 && (hasNumber(s) || /\b(so|which|result|ended up|now|afterwards|as a result)\b/i.test(s)),
   )
   const actionSentences = ss.filter((s, i) => i !== resultIdx && PAST_ACTION.test(s))
-  const contextSentences = ss.filter((s, i) => i !== resultIdx && !PAST_ACTION.test(s))
+  const contextSentences = ss.filter((s, i) => i !== resultIdx && !PAST_ACTION.test(s) && extractFacts(s).length === 0)
   const first = actionSentences[0] ?? ss[0]
   const m = first.match(PAST_ACTION)
   const title = capitalise(
     clean(first.slice(m?.index ?? 0).replace(/^(i|we) /i, ''))
       .split(/[,;]| because | so | and then /i)[0]
-      .slice(0, 60),
+      .replace(/\s+(today|yesterday|tonight|this (morning|afternoon|evening|week)|last (night|week))$/i, '')
+      .replace(/^(.{0,70})\s.*$/s, (m: string, head: string) => (m.length > 72 ? head : m)),
   )
   const numberProof = (text.match(/[^.!?]*\d[\d,.]*\s*(%|x|×|hours?|users?|ms|minutes?|days?)[^.!?]*/i) ?? [])[0]
   return {
@@ -143,27 +150,61 @@ const GENERIC_QUESTIONS = [
   'When did you last lose track of time doing something?',
 ]
 
+const STORY_Q = /(your part|turn out|put a number|trickiest|what did you (actually )?do|changed afterwards|how did you decide|about "|story)/i
+
+function nextStoryQuestion(d: StoryDraft): string | null {
+  if (/\bwe\b/i.test(d.action) && !/\bi\b/i.test(d.action)) return 'What was your part in that, specifically?'
+  if (!d.result.trim()) return 'How did it turn out? What changed afterwards?'
+  if (!hasNumber(d.result) && !d.proof.length) return 'Can you put a number on that? Time saved, people helped, anything countable.'
+  if (wordCount(d.action) < 30) return 'What was the trickiest moment, and how did you decide what to do?'
+  return null
+}
+
+/** Fold a follow-up answer into an existing draft: numbers and outcomes go to Result, "I did" goes to Action. */
+export function mergeAnswer(d: StoryDraft, text: string): StoryDraft {
+  const out = { ...d, proof: [...d.proof] }
+  for (const sent of sentences(text)) {
+    const isResult = hasNumber(sent) || /\b(result|ended up|turned out|now|afterwards|which meant|so that|dropped|went up|went down|saved|cut|reduced|increased|improved|loved it|thanked)\b/i.test(sent)
+    if (isResult) out.result = [out.result, sent].filter(Boolean).join(' ')
+    else out.action = [out.action, sent].filter(Boolean).join(' ')
+    const num = sent.match(/[^,;]*\d[\d,.]*\s*(%|x|×|hours?|users?|ms|minutes?|days?|people|clinics?)[^,;.]*/i)
+    if (num) out.proof.push({ kind: 'number', text: clean(num[0]) })
+  }
+  out.competencies = [...new Set([...out.competencies, ...guessCompetencies(text)])]
+  return out
+}
+
 export function offlineBiographer(
   userText: string,
   turn: number,
-): { reply: string; facts: FactDraft[]; story: StoryDraft | null } {
+  ctx: { draft?: StoryDraft | null; lastQuestion?: string } = {},
+): { reply: string; facts: FactDraft[]; story: { op: 'new' | 'update'; draft: StoryDraft } | null } {
   const facts = extractFacts(userText)
-  const story = draftStoryFromText(userText)
   const opener = OPENERS[turn % OPENERS.length]
+  // A message that is mostly self-description ("I hate X. I value Y.") is a change of topic, not an answer.
+  const sentenceCount = Math.max(1, sentences(userText).length)
+  const mostlyFacts = facts.length / sentenceCount >= 0.6 && !hasNumber(userText)
+  const changesTopic = /^(also|anyway|oh,? and|btw|by the way|unrelated|different topic|something else)\b/i.test(userText.trim())
+  const continuing =
+    !!ctx.draft && !!ctx.lastQuestion && STORY_Q.test(ctx.lastQuestion) && wordCount(userText) >= 2 && !mostlyFacts && !changesTopic
+  let story: { op: 'new' | 'update'; draft: StoryDraft } | null = null
+  if (continuing) story = { op: 'update', draft: mergeAnswer(ctx.draft!, userText) }
+  else {
+    const d = draftStoryFromText(userText)
+    if (d) story = { op: 'new', draft: d }
+  }
   let question: string
   if (story) {
-    if (/\bwe\b/i.test(story.action) && !/\bi\b/i.test(story.action))
-      question = 'What was your part in that, specifically?'
-    else if (!story.result) question = 'How did it turn out? What changed afterwards?'
-    else if (!hasNumber(story.result)) question = 'Can you put a number on that? Time saved, people helped, anything countable.'
-    else question = 'What was the trickiest moment, and how did you decide what to do?'
+    question =
+      nextStoryQuestion(story.draft) ??
+      'This one is taking shape nicely. What else happened this week that you would tell a friend about?'
   } else if (facts.length) {
     const f = facts[0]
     question =
       f.kind === 'like'
-        ? `What is it about ${f.text.toLowerCase()} that gets you?`
+        ? `What is it about ${lc(f.text)} that gets you?`
         : f.kind === 'dislike'
-          ? `Ha. What is it about ${f.text.toLowerCase()} that bugs you?`
+          ? `Ha. What is it about ${lc(f.text)} that bugs you?`
           : f.kind === 'goal'
             ? 'What is the next small step toward that?'
             : f.kind === 'value'
@@ -174,14 +215,14 @@ export function offlineBiographer(
   } else {
     question = GENERIC_QUESTIONS[turn % GENERIC_QUESTIONS.length]
   }
-  const receipt =
-    story && facts.length
-      ? 'I started a story draft and saved a couple of things about you.'
-      : story
-        ? 'I started a story draft from that.'
-        : facts.length
-          ? `Saved ${facts.length === 1 ? 'that' : 'those'} to your profile.`
-          : ''
+  const about = facts.length === 1 ? 'saved something about you' : `saved ${facts.length} things about you`
+  const receipt = story
+    ? story.op === 'update'
+      ? `Added that to the story${facts.length ? ` and ${about}` : ''}.`
+      : `I started a story draft${facts.length ? ` and ${about}` : ' from that'}.`
+    : facts.length
+      ? `Saved ${facts.length === 1 ? 'that' : 'those'} to your profile.`
+      : ''
   return { reply: [opener, receipt, question].filter(Boolean).join(' '), facts, story }
 }
 
@@ -217,12 +258,15 @@ export function offlineZoom(story: Story): ZoomLevels {
     [firstSentence(story.situation), act, sentences(story.action)[1] ?? '', res].filter(Boolean).join(' '),
     75,
   )
+  const proofNotInStory = story.proof.filter((p) => !story.result.includes(p.text) && !story.action.includes(p.text))
   const interview = [
-    story.situation && `The situation: ${story.situation}`,
-    story.task && `My job was to ${story.task.replace(/^(to |my job was to |i had to )/i, '')}`,
-    story.action && `What I did: ${story.action}`,
-    story.result && `The result: ${story.result}`,
-    story.proof.length ? `For proof: ${story.proof.map((p) => p.text).join('; ')}.` : '',
+    [story.situation, story.task && `I was responsible for ${lc(story.task.replace(/^(to |my job was to |i had to |i was responsible for )/i, ''))}`]
+      .filter(Boolean)
+      .map((x) => x.replace(/\.?$/, '.'))
+      .join(' '),
+    story.action,
+    story.result && `In the end, ${lc(story.result)}`,
+    proofNotInStory.length ? `And the proof: ${proofNotInStory.map((p) => p.text).join('; ')}.` : '',
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -241,6 +285,7 @@ export function offlineZoom(story: Story): ZoomLevels {
     askBack: (c && ASK_BACKS[c]) || 'What about you? Anything like that happen to you recently?',
     generatedAt: Date.now(),
     basis: storyBasis(story),
+    by: 'rules',
   }
 }
 
@@ -297,16 +342,16 @@ export function offlinePortrait(profile: Profile, facts: Fact[], stories: Story[
     .replace(/ who (.+) stories keep showing up in$/, ', strongest in $1')
   const parts: string[] = []
   parts.push(
-    `${profile.name || 'You'} ${profile.stage ? `is a ${profile.stage.toLowerCase()}` : 'is early in writing this story'}${values.length ? ` who cares about ${values.slice(0, 2).join(' and ').toLowerCase()}` : ''}.`,
+    `${profile.name || 'You'} ${profile.stage ? `is a ${lc(profile.stage)}` : 'is early in writing this story'}${values.length ? ` who cares about ${lc(values.slice(0, 2).join(' and '))}` : ''}.`,
   )
   if (proud)
     parts.push(
-      `A defining moment so far: ${proud.title.toLowerCase()}${proud.result ? ` (${trimWords(firstSentence(proud.result), 18).replace(/\.$/, '')})` : ''}. That came from choices they made, not luck.`,
+      `A defining moment so far: ${lc(proud.title)}.${proud.result ? ` ${capitalise(firstSentence(proud.result).replace(/\.$/, ''))}.` : ''} That came from choices they made, not luck.`,
     )
   const growthStory = stories.find((s) => s.competencies.some((c) => ['failure', 'resilience', 'growth'].includes(c)))
-  if (growthStory) parts.push(`They have come through setbacks too, like ${growthStory.title.toLowerCase()}, and changed how they work because of it.`)
+  if (growthStory) parts.push(`They have come through setbacks too, like ${lc(growthStory.title)}, and changed how they work because of it.`)
   if (goals.length || profile.aim)
-    parts.push(`Right now they are working toward ${(profile.aim || goals[0]).replace(/\.$/, '').toLowerCase()}.`)
+    parts.push(`Right now they are working toward ${lc((profile.aim || goals[0]).replace(/\.$/, ''))}.`)
   if (stories.length < 3)
     parts.push('Most of this story is still unwritten. Every capture adds a page.')
   return {
@@ -418,13 +463,13 @@ export function offlineIntro(modeId: string, profile: Profile, facts: Fact[], st
   let intro = ''
   switch (mode.id) {
     case 'career':
-      intro = `I'm ${name}${profile.stage ? `, a ${profile.stage.toLowerCase()}` : ''}. ${by('skill')[0] ? `I'm strongest at ${by('skill')[0].toLowerCase()}. ` : ''}${best ? `Recently I ${best.title.charAt(0).toLowerCase() + best.title.slice(1)}. ` : ''}${profile.aim ? `Next, I'm looking for ${profile.aim.toLowerCase()}.` : ''}`
+      intro = `I'm ${name}${profile.stage ? `, a ${lc(profile.stage)}` : ''}. ${by('skill')[0] ? `I'm strongest at ${lc(by('skill')[0])}. ` : ''}${best ? `Recently I ${lc(best.title)}. ` : ''}${profile.aim ? `Next, I'm looking for ${lc(profile.aim)}.` : ''}`
       break
     case 'lockedin':
-      intro = `You're working toward ${(profile.aim || by('goal')[0] || 'something that matters to you').toLowerCase()}. ${best ? `You already ${best.title.charAt(0).toLowerCase() + best.title.slice(1)}. ` : ''}Do the next small thing.`
+      intro = `You're working toward ${lc(profile.aim || by('goal')[0] || 'something that matters to you')}. ${best ? `You already ${lc(best.title)}. ` : ''}Do the next small thing.`
       break
     default:
-      intro = `I'm ${name}. ${by('like')[0] ? `Lately I'm really into ${by('like')[0].toLowerCase()}. ` : ''}${by('quirk')[0] ? `Fun fact: ${by('quirk')[0].toLowerCase()}. ` : ''}${profile.stage && mode.id !== 'romantic' ? `By day I'm a ${profile.stage.toLowerCase()}.` : ''}`
+      intro = `I'm ${name}. ${by('like')[0] ? `Lately I'm really into ${lc(by('like')[0])}. ` : ''}${by('quirk')[0] ? `Fun fact: ${lc(by('quirk')[0])}. ` : ''}${profile.stage && mode.id !== 'romantic' ? `By day I'm a ${lc(profile.stage)}.` : ''}`
   }
   return { intro: intro.trim(), starters: mode.starters }
 }

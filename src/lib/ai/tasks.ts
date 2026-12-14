@@ -123,8 +123,8 @@ export async function biographerTurn(
       return { reply: out.reply, facts: normaliseFacts(out.facts), story }
     },
     () => {
-      const o = offlineBiographer(userText, history.length)
-      return { reply: o.reply, facts: o.facts, story: o.story ? { op: 'new', draft: o.story } : null }
+      const lastQuestion = [...history].reverse().find((m) => m.role === 'biographer')?.text
+      return offlineBiographer(userText, history.length, { draft: currentDraft, lastQuestion })
     },
   )
 }
@@ -156,7 +156,7 @@ ${aboutUser(profile, facts, 25)}`
     () => {
       const chunks = text
         .split(/\n\s*[-•*▪●◦]\s*|\n{2,}|\n(?=\s*[A-Z])/)
-        .map((c) => c.trim())
+        .map((c) => c.trim().replace(/^[-•*▪●◦]\s*/, ''))
         .filter((c) => c.length > 20)
       const stories = chunks
         .map((c) => draftStoryFromText(/^(i|we)\b/i.test(c) ? c : `I ${c.charAt(0).toLowerCase()}${c.slice(1)}`))
@@ -217,7 +217,7 @@ ${COACHING_RULES}`
         schema: ZoomSchema,
         temperature: 0.6,
       })
-      return { ...out, followUps: out.followUps.slice(0, 6), generatedAt: Date.now(), basis: storyBasis(story) }
+      return { ...out, followUps: out.followUps.slice(0, 6), generatedAt: Date.now(), basis: storyBasis(story), by: 'ai' as const }
     },
     () => offlineZoom(story),
   )

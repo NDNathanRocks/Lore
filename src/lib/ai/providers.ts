@@ -3,6 +3,8 @@
 import type { z } from 'zod'
 import type { AISettings } from '../types'
 import { extractJSON, jsonSchemaFor } from './json'
+import { hasKey } from './keys'
+export { hasKey }
 
 export interface Turn {
   role: 'user' | 'assistant'
@@ -36,13 +38,6 @@ export const DEFAULT_MODELS = {
 
 export const DEFAULT_OPENAI_BASE = 'https://api.groq.com/openai/v1'
 
-export function hasKey(ai: AISettings | undefined): boolean {
-  if (!ai) return false
-  if (ai.provider === 'gemini') return !!ai.geminiKey
-  if (ai.provider === 'anthropic') return !!ai.anthropicKey
-  if (ai.provider === 'openai') return !!ai.openaiKey
-  return false
-}
 
 const statusKind = (status: number): AIErrorKind =>
   status === 401 || status === 403 ? 'auth' : status === 429 ? 'rate' : status >= 500 ? 'server' : 'invalid'

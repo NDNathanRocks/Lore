@@ -82,6 +82,7 @@ describe('offline extraction', () => {
   })
   it('biographer asks exactly one question', () => {
     const r = offlineBiographer('We shipped the scheduling tool today', 0)
+    expect(r.story!.op).toBe('new')
     expect((r.reply.match(/\?/g) ?? []).length).toBe(1)
     expect(r.story).not.toBeNull()
     expect(r.reply).toMatch(/your part/i)
@@ -171,5 +172,31 @@ describe('daily prompt', () => {
     expect(promptForDay(d).id).toBe(promptForDay(d).id)
     expect(promptForDay(d, 1).id).not.toBe(promptForDay(d).id)
     expect(promptForDay(new Date(2026, 11, 14)).id).toBe('fresh-week') // Monday
+  })
+})
+
+describe('offline follow-ups', () => {
+  it('merges answers into the current draft', async () => {
+    const { offlineBiographer } = await import('../../src/lib/heuristics')
+    const first = offlineBiographer('We shipped the scheduling tool today', 0)
+    const d = first.story!.draft
+    const second = offlineBiographer('I built the booking calendar and the SMS reminders myself.', 2, { draft: d, lastQuestion: first.reply })
+    expect(second.story!.op).toBe('update')
+    expect(second.story!.draft.action).toMatch(/I built the booking calendar/)
+    expect(second.reply).toMatch(/turn out/)
+    const third = offlineBiographer('No-shows dropped 30% in the first month.', 4, { draft: second.story!.draft, lastQuestion: second.reply })
+    expect(third.story!.draft.result).toMatch(/30%/)
+    expect(third.story!.draft.proof.length).toBe(1)
+    expect((third.reply.match(/\?/g) ?? []).length).toBe(1)
+  })
+})
+
+describe('offline topic changes', () => {
+  it('does not merge self-description into the current story', async () => {
+    const { offlineBiographer } = await import('../../src/lib/heuristics')
+    const first = offlineBiographer('I fixed the login bug that was locking out users.', 0)
+    const r = offlineBiographer("I hate small talk. I value honesty. I'm a night owl.", 2, { draft: first.story!.draft, lastQuestion: first.reply })
+    expect(r.story).toBeNull()
+    expect(r.facts).toHaveLength(3)
   })
 })

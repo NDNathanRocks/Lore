@@ -47,6 +47,7 @@ export interface ZoomLevels {
   generatedAt: number
   /** hash of the STAR fields when generated, to know if they are stale */
   basis: string
+  by?: 'ai' | 'rules'
 }
 
 export interface CoachReport {
@@ -190,6 +191,9 @@ export interface Profile {
   lastActiveDay?: string
   freezes: number // streak freezes available (kept light, forgiving)
   portrait?: Portrait
+  intros?: Record<string, { intro: string; starters: string[]; by: 'ai' | 'rules'; at: number }>
+  /** day key of the reflection prompt being shown and how many times it was skipped */
+  promptSkip?: { day: string; n: number }
   voiceName?: string
   speechRate?: number
   ai: AISettings

@@ -24,3 +24,13 @@ export function formatWhen(when?: string) {
   if (!m) return y
   return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
 }
+
+export function timeUntil(ts: number, now = Date.now()): string {
+  const m = Math.round((ts - now) / 60_000)
+  if (m <= 0) return 'now'
+  if (m < 60) return `in ${m} min`
+  const h = Math.round(m / 60)
+  if (h < 24) return `in ${h}h`
+  const d = Math.round(h / 24)
+  return d === 1 ? 'tomorrow' : `in ${d} days`
+}

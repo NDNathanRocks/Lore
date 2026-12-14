@@ -1,122 +1,80 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { lazy, Suspense, useEffect, type CSSProperties } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router'
+import { TabBar, Toasts } from './components/ui'
+import { useProfile } from './lib/hooks'
+import { modeOf } from './lib/modes'
+import Capture from './pages/Capture'
+import Home from './pages/Home'
+import Onboarding from './pages/Onboarding'
 
-function App() {
-  const [count, setCount] = useState(0)
+const Glance = lazy(() => import('./pages/Glance'))
+const ImportPage = lazy(() => import('./pages/Import'))
+const Me = lazy(() => import('./pages/Me'))
+const Practice = lazy(() => import('./pages/Practice'))
+const Flashcards = lazy(() => import('./pages/practice/Flashcards'))
+const MockInterview = lazy(() => import('./pages/practice/MockInterview'))
+const QuickDraw = lazy(() => import('./pages/practice/QuickDraw'))
+const Research = lazy(() => import('./pages/Research'))
+const Settings = lazy(() => import('./pages/Settings'))
+const StoryDetail = lazy(() => import('./pages/StoryDetail'))
+const Stories = lazy(() => import('./pages/Stories'))
+const Prep = lazy(() => import('./pages/Prep'))
+const PrepView = lazy(() => import('./pages/Prep').then((m) => ({ default: m.PrepView })))
+const NO_NAV = ['/glance', '/practice/quickdraw', '/practice/mock', '/practice/cards']
+
+export default function App() {
+  const profile = useProfile()
+  const loc = useLocation()
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [loc.pathname])
+
+  if (!profile) return null // first paint while IndexedDB opens (a few ms)
+  const mode = modeOf(profile.mode)
+  const style = { '--mode': mode.color, '--mode-ink': mode.ink } as CSSProperties
+
+  if (!profile.onboarded && loc.pathname !== '/research')
+    return (
+      <div className="app no-nav" style={style}>
+        <Onboarding />
+        <Toasts />
+      </div>
+    )
+
+  const hideNav = NO_NAV.some((p) => loc.pathname.startsWith(p)) || /^\/prep\/.+/.test(loc.pathname)
+  if (loc.pathname.startsWith('/glance'))
+    return (
+      <div style={style}>
+        <Suspense fallback={null}>
+          <Glance />
+        </Suspense>
+        <Toasts />
+      </div>
+    )
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    <div className={`app${hideNav ? ' no-nav' : ''}`} style={style}>
+      <Suspense fallback={null}>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/capture" element={<Capture />} />
+        <Route path="/import" element={<ImportPage />} />
+        <Route path="/stories" element={<Stories />} />
+        <Route path="/stories/:id" element={<StoryDetail />} />
+        <Route path="/practice" element={<Practice />} />
+        <Route path="/practice/quickdraw" element={<QuickDraw />} />
+        <Route path="/practice/mock" element={<MockInterview />} />
+        <Route path="/practice/cards" element={<Flashcards />} />
+        <Route path="/prep" element={<Prep />} />
+        <Route path="/prep/:id" element={<PrepView />} />
+        <Route path="/me" element={<Me />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="/research" element={<Research />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      </Suspense>
+      {!hideNav && <TabBar />}
+      <Toasts />
+    </div>
   )
 }
-
-export default App
