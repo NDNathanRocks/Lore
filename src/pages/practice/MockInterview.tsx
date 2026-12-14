@@ -123,7 +123,7 @@ export default function MockInterview() {
                 "I" {result.data.lint.iCount} · "we" {result.data.lint.weCount}
               </span>
               <span className={`chip ${result.data.lint.hasNumber ? 'mint' : 'rose'}`}>{result.data.lint.hasNumber ? 'Has a number' : 'No number'}</span>
-              <span className="chip">~{result.data.lint.seconds}s spoken</span>
+              <span className={`chip ${result.data.lint.seconds < 30 || result.data.lint.seconds > 150 ? 'rose' : 'mint'}`}>~{result.data.lint.seconds}s spoken</span>
             </div>
             {result.data.wentWell.length > 0 && (
               <div className="stack-sm">

@@ -261,8 +261,11 @@ ${aboutUser(profile, facts, 60)}`
 
 export async function scoreAnswer(profile: Profile, question: string, answer: string, stories: Story[]) {
   const lint = lintAnswer(answer)
+  // Too-short answers can't be strong, however well-formed: scale by length.
   const rulesScore = Math.round(
-    ((lint.scores.star * 1.4 + lint.scores.ownership + lint.scores.length + lint.scores.specificity) / 4.4) * 100,
+    ((lint.scores.star * 1.4 + lint.scores.ownership + lint.scores.length + lint.scores.specificity) / 4.4) *
+      (0.45 + 0.55 * lint.scores.length) *
+      100,
   )
   const system = `You are a fair, experienced interviewer at a good tech company. The candidate answered a behavioural question. Evaluate the answer:
 - score 0-100 (STAR coverage, ownership "I" vs "we", length 1-2.5 min spoken, specificity, measurable result).
@@ -301,7 +304,11 @@ ${stories.slice(0, 20).map((s) => `id=${s.id} | ${s.title} | ${s.competencies.jo
         score: rulesScore,
         wentWell: wentWell.length ? wentWell : ['You answered. That is the hardest part.'],
         improve: improve.slice(0, 3),
-        followUp: 'What would you do differently if you faced that again?',
+        followUp: !lint.hasNumber
+          ? 'How did you know it worked? What changed, in numbers?'
+          : lint.weCount > lint.iCount
+            ? 'What was your specific contribution versus the team’s?'
+            : ['What was the hardest decision you made there, and what did you trade off?', 'What would you do differently if you faced that again?', 'What feedback did you get afterwards?'][lint.words % 3],
         bestStoryId: '',
         lint,
       }

@@ -13,7 +13,7 @@ import { MODES, modeOf } from '../lib/modes'
 import { dayKey, promptForDay } from '../lib/prompts'
 import { useSpeaker } from '../lib/speech'
 import { updateProfile } from '../lib/store'
-import { plural } from '../lib/text'
+import { firstSentenceOf, plural } from '../lib/text'
 import type { Fact, FactKind, PracticeLog, Profile, Story } from '../lib/types'
 
 export default function Home() {
@@ -307,7 +307,7 @@ function ModePanel({ profile, facts, stories }: { profile: Profile; facts: Fact[
           top.map((s) => (
             <Link key={s.id} to={`/stories/${s.id}`} className="card flat card-link" style={{ padding: 14 }}>
               <div style={{ fontWeight: 650 }}>{s.title}</div>
-              {s.zoom?.hook && <p className="small muted" style={{ marginTop: 2 }}>{s.zoom.hook}</p>}
+              {(s.zoom?.hook || s.action) && <p className="small muted" style={{ marginTop: 2 }}>{s.zoom?.hook || firstSentenceOf(s.action)}</p>}
               {mode.askBack && s.zoom?.askBack && (
                 <p className="small" style={{ marginTop: 6, color: mode.color, fontWeight: 600 }}>
                   Then ask: {s.zoom.askBack}

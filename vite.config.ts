@@ -27,6 +27,8 @@ export default defineConfig({
       workbox: {
         navigateFallback: '/index.html',
         globPatterns: ['**/*.{js,css,html,svg,png}', '**/*-latin-*.woff2'],
+        // The Claude SDK is only needed if that provider is chosen; fetch it on demand.
+        globIgnores: ['**/sdk-*.js'],
         runtimeCaching: [{ urlPattern: /\.woff2$/, handler: 'CacheFirst', options: { cacheName: 'fonts' } }],
       },
     }),

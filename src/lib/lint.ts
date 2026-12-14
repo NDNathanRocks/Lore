@@ -49,11 +49,13 @@ export function lintStory(story: Story, now = new Date()): CoachCheck[] {
   checks.push({
     id: 'brevity',
     label: 'Short setup',
-    score: total === 0 ? 0 : setupShare <= 0.3 ? 1 : clamp(1 - (setupShare - 0.3) / 0.4),
+    score: total === 0 ? 0 : s + t === 0 ? 0.6 : setupShare <= 0.3 ? 1 : clamp(1 - (setupShare - 0.3) / 0.4),
     note:
       total === 0
         ? 'Nothing here yet.'
-        : setupShare <= 0.3
+        : s + t === 0
+          ? 'Add one line of context (Situation) so the listener knows what was at stake.'
+          : setupShare <= 0.3
           ? `Setup is ${Math.round(setupShare * 100)}% of the story. Nice and tight.`
           : `Setup is ${Math.round(setupShare * 100)}% of the story. Aim for under 30%: one line each for Situation and Task.`,
   })

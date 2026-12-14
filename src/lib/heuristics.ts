@@ -251,7 +251,11 @@ export const ASK_BACKS: Record<string, string> = {
 }
 
 export function offlineZoom(story: Story): ZoomLevels {
-  const act = firstSentence(story.action).replace(/^(so |then |and )/i, '')
+  const actionSentences = sentences(story.action)
+  // Lead with a sentence where the user owns the action, and drop 'today' style time words.
+  const act = (actionSentences.find((x) => /\bI\b/.test(x)) ?? actionSentences[0] ?? '')
+    .replace(/^(so |then |and )/i, '')
+    .replace(/\s+(today|yesterday|tonight)(?=[.!?]?$)/i, '')
   const res = firstSentence(story.result)
   const hook = trimWords([act, res].filter(Boolean).join(' '), 28)
   const short = trimWords(
@@ -400,7 +404,7 @@ export function analyseJD(jd: string) {
   for (const must of ['failure', 'conflict']) if (!competencies.includes(must) && competencies.length < 7) competencies.push(must)
   const values = VALUE_WORDS.filter((v) => lower.includes(v)).slice(0, 5)
   const roleMatch = jd.match(/(?:^|\n)\s*((?:senior |junior |staff |lead |principal )?(?:software|frontend|front-end|backend|back-end|full[- ]?stack|data|ml|machine learning|mobile|ios|android|platform|devops|site reliability|product|qa|test)[^\n,|]{0,40}(?:engineer|developer|scientist|manager|designer|analyst))/i)
-  const companyMatch = jd.match(/\b(?:at|join)\s+([A-Z][\w&.-]+(?:\s[A-Z][\w&.-]+)?)/)
+  const companyMatch = jd.match(/\b(?:at|join)\s+([A-Z][\w&-]+(?: [A-Z][\w&-]+)?)/)
   return {
     competencies,
     values,

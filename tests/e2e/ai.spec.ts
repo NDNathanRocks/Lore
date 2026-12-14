@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { mockGemini, onboard, say, shot } from './helpers'
 
 test('with a Gemini key, the AI drives capture, coaching, portrait and prep', async ({ page }) => {
