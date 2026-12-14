@@ -57,98 +57,134 @@ async function safeFetch(url: string, init: RequestInit, timeoutMs = 45_000): Pr
 /* -------------------------------- Gemini -------------------------------- */
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta'
-const MODEL_CACHE_KEY = 'lore.gemini.model'
 
-/** Pick the newest stable Flash model the key can use. Cached per device. */
-export async function resolveGeminiModel(key: string, configured?: string): Promise<string> {
-  if (configured && configured !== 'auto') return configured
-  const cached = typeof localStorage !== 'undefined' ? localStorage.getItem(MODEL_CACHE_KEY) : null
-  if (cached) return cached
-  let pick = 'gemini-flash-latest'
-  try {
-    const res = await safeFetch(`${GEMINI}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } }, 15_000)
-    if (res.ok) {
-      const data = (await res.json()) as {
-        models?: { name: string; supportedGenerationMethods?: string[] }[]
-      }
-      const names = (data.models ?? [])
-        .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
-        .map((m) => m.name.replace(/^models\//, ''))
-        .filter((n) => /flash/i.test(n) && !/(lite|image|tts|audio|live|thinking|exp|preview|embedding|8b)/i.test(n))
-      const version = (n: string) => Number((n.match(/gemini-(\d+(?:\.\d+)?)/) ?? [])[1] ?? 0)
-      names.sort((a, b) => version(b) - version(a) || a.length - b.length)
-      if (names[0]) pick = names[0]
-    } else if (res.status === 400 || res.status === 401 || res.status === 403) {
-      throw new AIError('auth', 'That Gemini key was not accepted.')
+/**
+ * Free-tier models to try, in order. Tested against a real free key (Dec 2026): the full Flash models
+ * (3.6/3.7/3.8, flash-latest, 4-hydrogen) were usually "high demand" (503) or took 30s+, while the
+ * Flash-Lite models answered in about a second. Lite first; full Flash only as a last resort.
+ */
+export const GEMINI_CHAIN = [
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite',
+  'gemini-2.5-flash',
+  'gemini-3.6-flash',
+  'gemini-flash-latest',
+]
+const LAST_GOOD_KEY = 'lore.gemini.lastGood'
+
+const store = {
+  get: (k: string) => {
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage.getItem(k) : null
+    } catch {
+      return null
     }
-  } catch (e) {
-    if (e instanceof AIError && e.kind === 'auth') throw e
-  }
+  },
+  set: (k: string, v: string) => {
+    try {
+      localStorage.setItem(k, v)
+    } catch {
+      /* private mode */
+    }
+  },
+}
+
+/** Forget which model worked last (after a key change, or a wipe). */
+export function resetGeminiModel() {
   try {
-    localStorage.setItem(MODEL_CACHE_KEY, pick)
+    localStorage.removeItem(LAST_GOOD_KEY)
+    localStorage.removeItem('lore.gemini.model') // left over from the old auto-picker
   } catch {
     /* ignore */
   }
-  return pick
+}
+
+/** The order to try models in: the one chosen in Settings, then the one that worked last, then the chain. */
+export function geminiOrder(configured?: string): string[] {
+  const chosen = configured && configured !== 'auto' ? [configured] : []
+  const last = store.get(LAST_GOOD_KEY)
+  return [...new Set([...chosen, ...(last ? [last] : []), ...GEMINI_CHAIN])]
 }
 
 async function callGemini(ai: AISettings, req: AIRequest): Promise<string> {
   const key = ai.geminiKey
   if (!key) throw new AIError('nokey', 'Add a Gemini key in Settings.')
-  const model = await resolveGeminiModel(key, ai.geminiModel)
   const body = (withSchema: boolean) => ({
     systemInstruction: { parts: [{ text: req.system }] },
     contents: req.turns.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.text }] })),
     generationConfig: {
       temperature: req.temperature ?? 0.6,
-      // Newer Flash models think before answering; leave room so the JSON isn't cut off.
+      // Some models think before answering; leave room so the JSON isn't cut off.
       maxOutputTokens: Math.max(8192, (req.maxTokens ?? 4096) * 2),
       responseMimeType: 'application/json',
       ...(withSchema ? { responseJsonSchema: jsonSchemaFor(req.schema) } : {}),
     },
   })
-  const send = (withSchema: boolean, m = model) =>
-    safeFetch(`${GEMINI}/models/${m}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify(body(withSchema)),
-    })
-  let res = await send(true)
-  if (res.status === 400) res = await send(false) // older models may reject the schema field
-  // Free tier: Flash allows only a few requests a minute. Flash-Lite has a higher limit, so try it once.
-  if (res.status === 429 && (!ai.geminiModel || ai.geminiModel === 'auto') && !/lite/.test(model)) {
-    const lite = await send(true, 'gemini-flash-lite-latest')
-    if (lite.ok) res = lite
-  }
-  if (res.status === 404) {
-    localStorage.removeItem(MODEL_CACHE_KEY)
-    throw new AIError('invalid', `Gemini model "${model}" was not found. Try again, or set a model in Settings.`)
-  }
-  if (!res.ok) {
-    const msg = await res.text().catch(() => '')
-    const kind = statusKind(res.status)
-    throw new AIError(
-      kind,
-      kind === 'rate'
-        ? "Gemini's free limit is used up for the moment. It resets within a minute (or daily)."
-        : kind === 'auth' || (res.status === 400 && /API key/i.test(msg))
-          ? 'That Gemini key was not accepted. Check it in Settings.'
-          : kind === 'server'
-            ? 'Gemini is busy right now.'
-            : `Gemini error ${res.status}${msg ? `: ${msg.slice(0, 160)}` : ''}`,
+  const send = (model: string, withSchema: boolean, timeoutMs: number) =>
+    safeFetch(
+      `${GEMINI}/models/${model}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify(body(withSchema)),
+      },
+      timeoutMs,
     )
+
+  const order = geminiOrder(ai.geminiModel)
+  let lastKind: AIErrorKind = 'server'
+  let lastDetail = ''
+  for (let i = 0; i < order.length; i++) {
+    const model = order[i]
+    // A busy model usually says so at once; a slow one shouldn't hold up the whole chain.
+    const timeoutMs = i === order.length - 1 ? 45_000 : 20_000
+    let res: Response
+    try {
+      res = await send(model, true, timeoutMs)
+      if (res.status === 400) {
+        const msg = await res.clone().text().catch(() => '')
+        if (/API key/i.test(msg)) throw new AIError('auth', 'That Gemini key was not accepted. Check it in Settings.')
+        res = await send(model, false, timeoutMs) // some models reject the schema field
+      }
+    } catch (e) {
+      if (e instanceof AIError && e.kind === 'auth') throw e
+      lastKind = 'network'
+      lastDetail = (e as Error).message
+      continue
+    }
+    if (res.status === 401 || res.status === 403) throw new AIError('auth', 'That Gemini key was not accepted. Check it in Settings.')
+    if (!res.ok) {
+      // 404: model retired; 429: this model's free quota is used up; 5xx: overloaded. Try the next one.
+      lastKind = statusKind(res.status)
+      lastDetail = `${model} ${res.status}`
+      continue
+    }
+    const data = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[]
+      promptFeedback?: { blockReason?: string }
+    }
+    if (data.promptFeedback?.blockReason) throw new AIError('invalid', 'Gemini declined to answer that.')
+    const text = (data.candidates?.[0]?.content?.parts ?? [])
+      .filter((p) => !p.thought)
+      .map((p) => p.text ?? '')
+      .join('')
+    if (!text) {
+      lastKind = 'invalid'
+      lastDetail = `${model} returned nothing`
+      continue
+    }
+    store.set(LAST_GOOD_KEY, model)
+    return text
   }
-  const data = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]
-    promptFeedback?: { blockReason?: string }
-  }
-  const parts = data.candidates?.[0]?.content?.parts ?? []
-  const text = parts
-    .filter((p) => !p.thought)
-    .map((p) => p.text ?? '')
-    .join('')
-  if (!text) throw new AIError('invalid', data.promptFeedback?.blockReason ? 'Gemini declined to answer that.' : 'Gemini returned an empty answer.')
-  return text
+  throw new AIError(
+    lastKind === 'rate' ? 'rate' : lastKind === 'network' ? 'network' : 'server',
+    lastKind === 'rate'
+      ? "Gemini's free limit is used up for now. It resets within a minute (or at midnight Pacific)."
+      : lastKind === 'network'
+        ? 'Could not reach Gemini. Check your connection.'
+        : `Every free Gemini model is busy right now (last: ${lastDetail}). Try again in a minute.`,
+  )
 }
 
 /* ------------------------------- Anthropic ------------------------------ */

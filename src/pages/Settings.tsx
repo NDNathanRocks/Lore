@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Back, Busy, Sheet } from '../components/ui'
-import { DEFAULT_MODELS, DEFAULT_OPENAI_BASE, testConnection } from '../lib/ai/providers'
+import { DEFAULT_MODELS, DEFAULT_OPENAI_BASE, GEMINI_CHAIN, resetGeminiModel, testConnection } from '../lib/ai/providers'
 import { toast } from '../lib/events'
 import { useFacts, useProfile, useStories } from '../lib/hooks'
 import { canSpeak, voices } from '../lib/speech'
@@ -49,14 +49,14 @@ export default function Settings() {
   const set = (patch: Partial<AISettings>) => setAi({ ...ai, ...patch })
   const save = async () => {
     await updateProfile({ ai })
-    localStorage.removeItem('lore.gemini.model')
+    resetGeminiModel()
     toast('AI settings saved')
   }
   const test = async () => {
     setTesting(true)
     try {
       await updateProfile({ ai })
-      localStorage.removeItem('lore.gemini.model')
+      resetGeminiModel()
       const hello = await testConnection(ai)
       toast(`Connected. The AI says: "${hello}"`)
     } catch (e) {
@@ -104,8 +104,15 @@ export default function Settings() {
             </label>
             <label className="field">
               <span>Model</span>
-              <input className="input" value={ai.geminiModel ?? 'auto'} onChange={(e) => set({ geminiModel: e.target.value.trim() })} placeholder="auto" />
-              <span className="hint">"auto" picks the newest Flash model your key can use.</span>
+              <select className="select" value={ai.geminiModel && ai.geminiModel !== 'auto' ? ai.geminiModel : 'auto'} onChange={(e) => set({ geminiModel: e.target.value })}>
+                <option value="auto">Auto (recommended)</option>
+                {[...new Set([...GEMINI_CHAIN, ...(ai.geminiModel && ai.geminiModel !== 'auto' ? [ai.geminiModel] : [])])].map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+              <span className="hint">Auto starts with the fastest free model and switches to another if one is busy.</span>
             </label>
           </div>
         )}

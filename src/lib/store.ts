@@ -1,4 +1,5 @@
 // All writes go through here so XP, streaks, coaching and flashcards stay in sync.
+import { resetGeminiModel } from './ai/providers'
 import { db, TABLES, uid } from './db'
 import { toast } from './events'
 import type { FactDraft, StoryDraft } from './heuristics'
@@ -229,7 +230,7 @@ export async function wipeAll() {
   await db.transaction('rw', TABLES.map((t) => db.table(t)), async () => {
     for (const t of TABLES) await db.table(t).clear()
   })
-  if (typeof localStorage !== 'undefined') localStorage.removeItem('lore.gemini.model')
+  resetGeminiModel()
 }
 
 export function exportMarkdown(profile: Profile, facts: Fact[], stories: Story[]): string {
