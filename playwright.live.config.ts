@@ -3,4 +3,9 @@
 import base from './playwright.config'
 import { defineConfig } from '@playwright/test'
 
-export default defineConfig({ ...base, testDir: 'tests/live', timeout: 180_000, expect: { timeout: 60_000 }, fullyParallel: false })
+// LORE_URL=https://… to test a deployed site instead of the local dev server.
+const url = process.env.LORE_URL
+export default defineConfig({
+  ...base,
+  ...(url ? { use: { ...base.use, baseURL: url }, webServer: undefined } : {}),
+  testDir: 'tests/live', timeout: 180_000, expect: { timeout: 60_000 }, fullyParallel: false })
