@@ -101,26 +101,42 @@ async function callGemini(ai: AISettings, req: AIRequest): Promise<string> {
     contents: req.turns.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.text }] })),
     generationConfig: {
       temperature: req.temperature ?? 0.6,
-      maxOutputTokens: req.maxTokens ?? 4096,
+      // Newer Flash models think before answering; leave room so the JSON isn't cut off.
+      maxOutputTokens: Math.max(8192, (req.maxTokens ?? 4096) * 2),
       responseMimeType: 'application/json',
       ...(withSchema ? { responseJsonSchema: jsonSchemaFor(req.schema) } : {}),
     },
   })
-  const send = (withSchema: boolean) =>
-    safeFetch(`${GEMINI}/models/${model}:generateContent`, {
+  const send = (withSchema: boolean, m = model) =>
+    safeFetch(`${GEMINI}/models/${m}:generateContent`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify(body(withSchema)),
     })
   let res = await send(true)
   if (res.status === 400) res = await send(false) // older models may reject the schema field
+  // Free tier: Flash allows only a few requests a minute. Flash-Lite has a higher limit, so try it once.
+  if (res.status === 429 && (!ai.geminiModel || ai.geminiModel === 'auto') && !/lite/.test(model)) {
+    const lite = await send(true, 'gemini-flash-lite-latest')
+    if (lite.ok) res = lite
+  }
   if (res.status === 404) {
     localStorage.removeItem(MODEL_CACHE_KEY)
     throw new AIError('invalid', `Gemini model "${model}" was not found. Try again, or set a model in Settings.`)
   }
   if (!res.ok) {
     const msg = await res.text().catch(() => '')
-    throw new AIError(statusKind(res.status), `Gemini error ${res.status}${msg ? `: ${msg.slice(0, 160)}` : ''}`)
+    const kind = statusKind(res.status)
+    throw new AIError(
+      kind,
+      kind === 'rate'
+        ? "Gemini's free limit is used up for the moment. It resets within a minute (or daily)."
+        : kind === 'auth' || (res.status === 400 && /API key/i.test(msg))
+          ? 'That Gemini key was not accepted. Check it in Settings.'
+          : kind === 'server'
+            ? 'Gemini is busy right now.'
+            : `Gemini error ${res.status}${msg ? `: ${msg.slice(0, 160)}` : ''}`,
+    )
   }
   const data = (await res.json()) as {
     candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]

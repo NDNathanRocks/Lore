@@ -557,6 +557,7 @@ a.chip {
   filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.35));
 }
 .sigil-reveal {
+  width: fit-content;
   animation: sigil-in 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes sigil-in {
